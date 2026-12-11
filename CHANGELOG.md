@@ -58,6 +58,8 @@ Upgrading from v0.1.0 needs a new database and the corpus loaded again; see [upg
 
 ### Evaluation
 
+- **Changes to one channel and changes that claim no harm** ([ADR-0016, amendment](./docs/adr/0016-how-a-tuning-result-is-decided.md#amendment-2026-12-11-changes-to-one-channel-and-changes-that-claim-no-harm)). `ga-eval compare` gains `--margin` for a primary comparison that must stay above minus a margin, and `--guard STRATEGY METRIC MARGIN` for a second declared comparison, both left out of the Holm family. Answerable `test` cases are now reviewed first, in random batches stratified by principal ([ADR-0015, amendment](./docs/adr/0015-where-evaluation-labels-come-from.md#amendment-2026-12-11-what-is-reviewed-first)).
+
 - **Baseline on dataset v5** ([`v0.2-baseline`](./benchmarks/reports/v0.2-baseline/README.md)), the CI run that ends step 1 of the v0.2 plan. The READMEs and their results chart now show it. On the 70 reviewed answerable `test` cases, ranked against 300 documents, BM25 is ahead of FTS again (MRR@10 +0.19 [+0.11, +0.27]), plain hybrid stays below dense, and reranking no longer beats dense (+0.02 [−0.04, +0.08]).
 
 - **A change is decided by one declared comparison** ([ADR-0016](./docs/adr/0016-how-a-tuning-result-is-decided.md)). `ga-eval compare --primary STRATEGY METRIC` marks the comparison a change declared before it was evaluated; every other comparison, and the strategy-pair table of `ga-eval run`, is exploratory and judged by bootstrap p-values Holm-adjusted across the table. Dataset v5 gains a `holdout` split of 39 cases, a seeded and stratified fifth of the `test` cases v5 added, which `ga-eval run` reads only with `--split holdout`.

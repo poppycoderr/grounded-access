@@ -35,3 +35,21 @@ The rule becomes non-negotiable rule 9 in `AGENTS.md`: evaluation labels say whe
 - A reviewed must-abstain case can turn wrong when unreviewed documents are added, because one of them may answer it. The dataset card says how many documents were added after the last review. A must-abstain case that gets an answer is the first thing to check.
 - Reviewing is ordered so the most important claims are covered first: the authorization negatives and the labels of the documents they target, then the must-abstain cases, then the answerable cases batch by batch.
 - Rule 7 is unchanged. Retrieval changes still need evaluation evidence, and that evidence is now computed on reviewed cases.
+
+## Amendment 2026-12-11: what is reviewed first
+
+**Context.** The order above put the authorization negatives first. Two facts make it the wrong order for the next decisions:
+
+- The security gate does not depend on case review. It checks every returned chunk against `visibility.yaml`, and `ga-eval validate` requires that file to match the decision table. Reviewing an authorization negative confirms that the case tests what it says. It does not change the gate's result or any pending decision.
+- Retrieval decisions do depend on it. Under ADR-0016 every change is judged on reviewed answerable `test` cases, and there are 70. On the [v5 baseline](../../benchmarks/reports/v0.2-baseline/README.md), the per-case MRR@10 difference between `dense-only` and `hybrid-rrf-rerank` has a standard deviation of about 0.25. At n = 70 a paired comparison then detects only effects of about 0.08 (80% power, 95% interval). Most step 3 changes are expected to be smaller.
+
+**Decision.**
+
+- **Answerable `test` cases are reviewed first.** They are reviewed in batches drawn at random, stratified by principal, with a recorded seed, from the unreviewed answerable `test` cases. Batches are never picked by tag or by system results: the reviewed set is what published numbers come from, so it must stay representative. `ga-eval review-batch` draws a batch and writes the sheet a reviewer reads.
+- **Then the answerable `dev` cases**, because step 3 tunes on them.
+- **Then the authorization negatives and the must-abstain cases.** A v4 must-abstain case that a document added in v5 now answers is found here.
+- **The dataset card records each batch:** seed, size, strata, reviewer, and the errors found by kind.
+- **If a batch finds errors in more than 10% of its cases, reviewing stops.** The drafting of the version is examined before the next batch.
+- **The holdout is reviewed last,** before the release reads it (ADR-0016).
+
+**Consequence.** After a first batch of 80, about 150 answerable `test` cases are reviewed, and the detectable effect falls to about 0.06.
