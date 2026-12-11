@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from ga_eval import ann, answers, between, demo, distractors, load, rankings, runner, scale, tokens
+from ga_eval import ann, answers, between, demo, distractors, load, rankings, review, runner, scale, tokens
 from ga_eval import dataset as ds
 from ga_eval.client import ApiClient, IngestionFailedError
 
@@ -25,6 +25,11 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("validate", help="check cases, quotes and visibility labels against the corpus")
     commands.add_parser("visibility", help="print the visible documents of every labelled principal, derived from the manifests")
+    review_parser = commands.add_parser("review-batch", help="draw unreviewed answerable cases at random and write the sheet a reviewer reads")
+    review_parser.add_argument("--split", choices=["test", "dev"], default="test")
+    review_parser.add_argument("--size", type=int, required=True)
+    review_parser.add_argument("--seed", type=int, required=True)
+    review_parser.add_argument("--out", type=Path, help="write the sheet here instead of printing it")
     load_corpus_parser = commands.add_parser("load", help="ingest every manifest into its tenant")
     load_corpus_parser.add_argument(
         "--manifests", type=Path, help="load the manifests and corpus of this directory instead, for example generated distractors"
@@ -152,6 +157,19 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / "comparison.md").write_text(between.render(comparison))
         return 0
     dataset = ds.load(args.data)
+    if args.command == "review-batch":
+        try:
+            batch = review.draw(dataset, args.split, args.size, args.seed)
+        except ValueError as too_few:
+            print(f"error: {too_few}", file=sys.stderr)
+            return 1
+        text = review.sheet(dataset, batch, args.split, args.seed)
+        if args.out:
+            args.out.write_text(text)
+            print(f"{len(batch)} cases written to {args.out}")
+        else:
+            print(text, end="")
+        return 0
     if args.command == "visibility":
         derived = ds.derive_visibility(dataset.manifests, {p: dataset.principals[p] for p in dataset.visibility})
         print(yaml.safe_dump({"principals": {p: sorted(docs) for p, docs in derived.items()}}, sort_keys=False), end="")
