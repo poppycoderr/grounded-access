@@ -76,6 +76,15 @@ def main(argv: list[str] | None = None) -> int:
         metavar=("STRATEGY", "METRIC"),
         help="the comparison declared before the runs (ADR-0016); every other one is Holm-adjusted",
     )
+    compare_parser.add_argument(
+        "--margin", type=float, help="the primary change claims only to do no harm: its interval must stay above minus this margin (ADR-0016)"
+    )
+    compare_parser.add_argument(
+        "--guard",
+        nargs=3,
+        metavar=("STRATEGY", "METRIC", "MARGIN"),
+        help="a second declared comparison whose interval must stay above minus MARGIN, such as the default strategy (ADR-0016)",
+    )
     compare_parser.add_argument("--out", type=Path, help="write comparison.json and comparison.md into this directory")
     compare_parser.add_argument(
         "--allow-subset", action="store_true", help="compare only the cases both runs have, list the others, and mark the result as a subset"
@@ -125,7 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "compare":
         try:
             comparison = between.compare(
-                args.before, args.after, args.split, allow_subset=args.allow_subset, primary=tuple(args.primary) if args.primary else None
+                args.before,
+                args.after,
+                args.split,
+                allow_subset=args.allow_subset,
+                primary=tuple(args.primary) if args.primary else None,
+                margin=args.margin,
+                guard=(args.guard[0], args.guard[1], float(args.guard[2])) if args.guard else None,
             )
         except between.IncomparableRunsError as incomparable:
             print(f"error: {incomparable}", file=sys.stderr)

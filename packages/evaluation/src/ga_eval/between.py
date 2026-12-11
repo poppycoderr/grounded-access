@@ -27,7 +27,15 @@ def load(run_dir: Path) -> tuple[dict, list[dict]]:
     return json.loads((run_dir / "run.json").read_text()), [json.loads(line) for line in (run_dir / "cases.jsonl").read_text().splitlines()]
 
 
-def compare(before_dir: Path, after_dir: Path, split: str, allow_subset: bool = False, primary: tuple[str, str] | None = None) -> dict:
+def compare(
+    before_dir: Path,
+    after_dir: Path,
+    split: str,
+    allow_subset: bool = False,
+    primary: tuple[str, str] | None = None,
+    margin: float | None = None,
+    guard: tuple[str, str, float] | None = None,
+) -> dict:
     """What may differ between the two runs is what the experiment changes: the index, the chunker, the models, the retrieval plans. What
     must not differ is checked here: dataset and labels, k, metric definition, the set of cases, and that neither run failed its gates."""
     before_run, before = load(before_dir)
@@ -74,7 +82,16 @@ def compare(before_dir: Path, after_dir: Path, split: str, allow_subset: bool = 
         rows.append(row)
     if not any(row["cases"] for row in rows):
         raise IncomparableRunsError(f"the runs share no answerable {split} cases")
-    tests = _tests(before, after, split, rows, compared, unreviewed, primary)
+    if (margin is not None or guard) and not primary:
+        raise IncomparableRunsError("a margin or a guard needs a declared primary comparison")
+    declared = {}
+    if primary:
+        declared[primary] = ("primary", margin)
+    if guard:
+        if (guard[0], guard[1]) in declared:
+            raise IncomparableRunsError("the guard must be another comparison than the primary one")
+        declared[(guard[0], guard[1])] = ("guard", guard[2])
+    tests = _tests(before, after, split, rows, compared, unreviewed, declared)
     comparison = {
         "split": split,
         "dataset_version": before_run["dataset_version"],
@@ -84,7 +101,9 @@ def compare(before_dir: Path, after_dir: Path, split: str, allow_subset: bool = 
         "tests": tests,
     }
     if primary:
-        comparison["primary"] = {"strategy": primary[0], "metric": primary[1]}
+        comparison["primary"] = {"strategy": primary[0], "metric": primary[1], "margin": margin}
+    if guard:
+        comparison["guard"] = {"strategy": guard[0], "metric": guard[1], "margin": guard[2]}
     if subset:
         comparison["subset"] = subset
     if "manifest" in before_run and "manifest" in after_run:
@@ -94,14 +113,22 @@ def compare(before_dir: Path, after_dir: Path, split: str, allow_subset: bool = 
 
 
 def _tests(
-    before: list[dict], after: list[dict], split: str, rows: list[dict], compared: list[str], skipped: set[str], primary: tuple[str, str] | None
+    before: list[dict],
+    after: list[dict],
+    split: str,
+    rows: list[dict],
+    compared: list[str],
+    skipped: set[str],
+    declared: dict[tuple[str, str], tuple[str, float | None]],
 ) -> list[dict]:
-    """The verdict of every row and metric (ADR-0016). The primary comparison, declared before the runs, keeps its unadjusted 95% interval;
-    every other comparison is exploratory and judged by a p-value Holm-adjusted across all of them."""
-    if primary and not any(row["strategy"] == primary[0] for row in rows):
-        raise IncomparableRunsError(f"the primary strategy {primary[0]} is not in both runs")
-    if primary and primary[1] not in compared:
-        raise IncomparableRunsError(f"the primary metric {primary[1]} is not one of {', '.join(compared)}")
+    """The verdict of every row and metric (ADR-0016). The comparisons declared before the runs keep their unadjusted 95% interval: the
+    primary one is judged against zero, or against its margin when the change claims only to do no harm, and a guard against its margin.
+    Every other comparison is exploratory and judged by a p-value Holm-adjusted across all of them."""
+    for (strategy, metric), (role, _) in declared.items():
+        if not any(row["strategy"] == strategy for row in rows):
+            raise IncomparableRunsError(f"the {role} strategy {strategy} is not in both runs")
+        if metric not in compared:
+            raise IncomparableRunsError(f"the {role} metric {metric} is not one of {', '.join(compared)}")
     first = _index("before", before, split, [row["strategy"] for row in rows], skipped)
     second = _index("after", after, split, [row["strategy"] for row in rows], skipped)
     tests = []
@@ -110,12 +137,20 @@ def _tests(
         for metric in compared:
             differences = [second[row["strategy"]][c][metric] - first[row["strategy"]][c][metric] for c in shared]
             tests.append({"strategy": row["strategy"], "metric": metric, "mean": row[metric]["difference"]["mean"], "p": stats.p_value(differences)})
-    is_primary = [primary == (t["strategy"], t["metric"]) for t in tests]
-    family = [t for t, chosen in zip(tests, is_primary, strict=True) if not chosen]
+    family = [t for t in tests if (t["strategy"], t["metric"]) not in declared]
     for test, adjusted in zip(family, stats.holm([t["p"] for t in family]), strict=True):
         test |= {"role": "exploratory", "p_holm": adjusted, "verdict": stats.adjusted_verdict(test["mean"], adjusted)}
-    for test, row in ((t, r) for t, chosen in zip(tests, is_primary, strict=True) if chosen for r in rows if r["strategy"] == t["strategy"]):
-        test |= {"role": "primary", "verdict": row[test["metric"]]["verdict"]}
+    for test in tests:
+        if (test["strategy"], test["metric"]) not in declared:
+            continue
+        role, margin = declared[(test["strategy"], test["metric"])]
+        row = next(r for r in rows if r["strategy"] == test["strategy"])
+        difference = row[test["metric"]]
+        if margin is None:
+            verdict = difference["verdict"]
+        else:
+            verdict = "non-inferior" if difference["difference"]["low"] > -margin else "non-inferiority not shown"
+        test |= {"role": role, "margin": margin, "verdict": verdict}
     return tests
 
 
@@ -190,8 +225,7 @@ def render(comparison: dict) -> str:
         f"After: commit `{after['git_sha']}`, chunker {', '.join(after['chunker_versions'])}. "
         "Each row is one strategy on the same cases in both runs; the difference is after minus before with an unadjusted 95% interval. "
         + (
-            f"The primary comparison is `{comparison['primary']['strategy']}` on {comparison['primary']['metric']}, declared before the runs; "
-            "its verdict is whether that interval excludes zero. "
+            _declared_sentence(comparison)
             if comparison.get("primary")
             else "No primary comparison was declared, so nothing in this table decides a change. "
         )
@@ -252,9 +286,22 @@ def render(comparison: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _declared_sentence(comparison: dict) -> str:
+    primary = comparison["primary"]
+    sentence = f"The primary comparison is `{primary['strategy']}` on {primary['metric']}, declared before the runs; "
+    if primary.get("margin") is None:
+        sentence += "its verdict is whether that interval excludes zero. "
+    else:
+        sentence += f"the change claims only to do no harm, so its verdict is whether the interval stays above −{primary['margin']:.2f}. "
+    guard = comparison.get("guard")
+    if guard:
+        sentence += f"The guard `{guard['strategy']}` on {guard['metric']} must stay above −{guard['margin']:.2f}. "
+    return sentence
+
+
 def _delta(metric: dict, test: dict | None) -> str:
     d = metric["difference"]
     if test is None:
         return f"{d['mean']:+.3f} [{d['low']:+.2f}, {d['high']:+.2f}] — {metric['verdict']}"
-    label = "**primary**: " if test["role"] == "primary" else f"p_holm {test['p_holm']:.3f}, "
+    label = {"primary": "**primary**: ", "guard": "**guard**: "}.get(test["role"]) or f"p_holm {test['p_holm']:.3f}, "
     return f"{d['mean']:+.3f} [{d['low']:+.2f}, {d['high']:+.2f}] — {label}{test['verdict']}"
