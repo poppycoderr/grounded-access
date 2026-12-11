@@ -45,7 +45,7 @@ The documents and cases added in v5 were drafted by a language model and were no
 | v1–v4 | a person, with drafting help from a language model | 128 of 128 | not recorded |
 | v5 additions | a language model | 0 of 244 | no check yet |
 
-Reviewing follows ADR-0015: first the 73 authorization negatives and the labels of the documents they target, then the 70 must-abstain cases, then the answerable cases batch by batch. 265 documents were added after the v4 cases were checked, so a v4 case that must find nothing could now have an answer in an unread document.
+Reviewing follows ADR-0015 as amended on 2026-12-11: first the unreviewed answerable `test` cases, in batches drawn with `ga-eval review-batch` (random, stratified by principal, seed recorded here), then the answerable `dev` cases, then the authorization negatives and the must-abstain cases, and the holdout last. 265 documents were added after the v4 cases were checked, so a v4 case that must find nothing could now have an answer in an unread document.
 
 ## How cases are labelled
 
