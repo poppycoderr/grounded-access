@@ -30,3 +30,19 @@ v0.2 plan step 1b requires at least 200 answerable `test` cases. A quarter of th
 - `ga-eval compare` without `--primary` decides nothing. Its output says that no primary comparison was declared.
 - `run.json` records `p` and `p_holm` for each strategy pair and metric. `comparison.json` gains a `tests` list with each verdict's role. Earlier reports keep the verdicts they were published with, and `ga-eval compare` reproduces their rows unchanged.
 - Dataset v5 has three splits: 80 `dev`, 253 `test`, 39 `holdout`. A reviewed holdout case does not enter a published number until the release reads the holdout.
+
+## Amendment 2026-12-11: changes to one channel, and changes that claim no harm
+
+**Context.** Two kinds of step 3 change do not fit "primary on the default, interval against zero":
+
+- **A change to one channel**, such as the keyword channel. It reaches `hybrid-rrf-rerank` only through the 20 candidates that fusion hands to the reranker. On the 70 reviewed cases of the [v5 baseline](../../benchmarks/reports/v0.2-baseline/README.md), the default misses the top 10 in 3 cases and ranks the evidence below first in 16. A channel change therefore has little room to show on the default. But `hybrid-rrf` is what a request gets when reranking is busy or unavailable: one rerank call runs at a time, and overlapping requests fall back to the fused order (threat model, V3).
+- **A change adopted for its cost**, such as a smaller rerank depth. It claims only to do no harm. "No detectable difference" is not evidence of that, because at n = 70 a loss of up to about 0.08 goes undetected.
+
+**Decision.**
+
+- **A change to one channel may declare `hybrid-rrf` as its primary strategy.** It must then declare the default as a guard: `ga-eval compare --primary hybrid-rrf METRIC --guard hybrid-rrf-rerank METRIC 0.03`. It is adopted only if the primary interval excludes zero in its favour and the guard's interval stays above −0.03.
+- **A change that claims no harm declares a margin**: `ga-eval compare --primary hybrid-rrf-rerank METRIC --margin 0.03`. It is adopted for its stated reason only if the primary interval stays above −0.03. Otherwise the report says "non-inferiority not shown", and the change is not adopted on that ground.
+- **The margin is 0.03 on the declared metric.** That is about two cases in 70, and about one case in 150. A pull request may declare a smaller margin, never a larger one.
+- **Declared comparisons are left out of the Holm family.** They keep their unadjusted 95% interval, as the primary comparison already does.
+
+**Consequence.** With 70 reviewed cases, a non-inferiority claim at 0.03 is rarely met, because the interval is about ±0.06 wide. Such changes in practice wait for the first review batch (ADR-0015, amendment of 2026-12-11).
