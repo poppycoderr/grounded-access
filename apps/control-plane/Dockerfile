@@ -11,6 +11,8 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -q package -DskipTests -Dspo
 FROM eclipse-temurin:21-jre
 # The base image is rebuilt less often than Ubuntu publishes security fixes, so packages are upgraded at build time
 RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
+# The service runs Java directly and does not need the base image service manager.
+RUN rm -f /usr/bin/pebble
 RUN useradd --system --uid 10001 app
 USER app
 COPY --from=build /app.jar /app/app.jar
