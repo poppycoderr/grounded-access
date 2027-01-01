@@ -50,8 +50,7 @@ import tools.jackson.databind.ObjectMapper;
  * Every model call fails here the way a real one can: with an error whose message quotes the text that was sent. The log must say what
  * failed without repeating it.
  */
-@SpringBootTest(properties = {"ga.ingestion.worker.enabled=false", "ga.corpus.cleanup.enabled=false", "ga.ingestion.worker.max-attempts=1",
-        "logging.structured.format.console=ecs"})
+@SpringBootTest(properties = {"ga.ingestion.worker.enabled=false", "ga.corpus.cleanup.enabled=false", "ga.ingestion.worker.max-attempts=1"})
 @AutoConfigureMockMvc
 @Import({TestcontainersConfiguration.class, LogRedactionIT.Fakes.class})
 @ExtendWith(OutputCaptureExtension.class)
